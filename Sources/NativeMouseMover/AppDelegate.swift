@@ -22,6 +22,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
+        FileLog.write(
+            "launched version=\(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "development")"
+        )
         configureStatusItem()
         observeSystemSleep()
         startMonitoring()
@@ -67,6 +70,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         )
         permissionItem.target = self
         menu.addItem(permissionItem)
+
+        let logsItem = NSMenuItem(
+            title: "Open Logs Folder…",
+            action: #selector(openLogsFolder),
+            keyEquivalent: ""
+        )
+        logsItem.target = self
+        menu.addItem(logsItem)
 
         let aboutItem = NSMenuItem(
             title: "About Native Mouse Mover",
@@ -118,17 +129,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     @objc private func systemWillSleep(_ notification: Notification) {
         isSystemSleeping = true
+        FileLog.write("system sleeping; movement paused")
         updateMenu()
     }
 
     @objc private func systemDidWake(_ notification: Notification) {
         isSystemSleeping = false
+        FileLog.write("system awake; movement resumed")
         updateMenu()
     }
 
     @objc private func startMonitoring() {
         guard hasMovementPermission(prompt: true) else {
             isRunning = false
+            FileLog.write("monitoring not started: Accessibility permission missing")
             updateMenu()
             showPermissionAlert()
             return
@@ -147,6 +161,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         RunLoop.main.add(timer, forMode: .common)
         self.timer = timer
         logger.info("Monitoring started")
+        FileLog.write("monitoring started; idle threshold=\(Int(policy.idleThreshold))s")
         updateMenu()
     }
 
@@ -160,6 +175,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         timer = nil
         isRunning = false
         logger.info("Monitoring stopped")
+        FileLog.write("monitoring stopped")
         updateMenu()
     }
 
@@ -183,8 +199,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if cursorMover.move(by: delta) {
             lastMoveAt = Date()
             logger.info("Moved the pointer after \(Int(idle)) seconds idle")
+            FileLog.write("moved pointer after \(Int(idle))s idle")
         } else {
             logger.error("Could not create or post a mouse-move event")
+            FileLog.write("error: could not create or post a mouse-move event")
         }
         updateMenu(idleSeconds: idleMonitor.idleSeconds())
     }
@@ -203,6 +221,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         ) {
             NSWorkspace.shared.open(url)
         }
+    }
+
+    @objc private func openLogsFolder() {
+        try? FileManager.default.createDirectory(
+            at: FileLog.directory,
+            withIntermediateDirectories: true
+        )
+        NSWorkspace.shared.open(FileLog.directory)
     }
 
     private func showPermissionAlert() {
