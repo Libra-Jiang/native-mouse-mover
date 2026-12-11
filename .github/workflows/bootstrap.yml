@@ -1,0 +1,27 @@
+name: Bootstrap source
+
+on:
+  push:
+    branches: [master]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  unpack:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Unpack reviewed source archive
+        shell: bash
+        run: |
+          set -euo pipefail
+          base64 --decode source.tar.gz.b64 | tar -xzf - -C .
+          rm source.tar.gz.b64
+          rm .github/workflows/bootstrap.yml
+          git config user.name "Libra-Jiang"
+          git config user.email "1792307595@qq.com"
+          git add -A
+          git commit -m "Import native mouse mover source"
+          git push
