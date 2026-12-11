@@ -1,5 +1,7 @@
 # Native Mouse Mover
 
+[Website](https://libra-jiang.github.io/native-mouse-mover/) · [Download](https://github.com/Libra-Jiang/native-mouse-mover/releases/latest) · [Release notes](RELEASE_NOTES.md)
+
 A native Apple Silicon macOS menu bar app that keeps the Mac active by moving the pointer only after the user has been idle for 60 seconds.
 
 This project is a focused reimplementation of the core behavior of [automatic-mouse-mover](https://github.com/prashantgupta24/automatic-mouse-mover), written in Swift and AppKit without RobotGo, window-title inspection, global keyboard logging, network access, or telemetry.
@@ -30,7 +32,7 @@ open "/Applications/Native Mouse Mover.app"
 
 On first launch, allow **Native Mouse Mover** in **System Settings → Privacy & Security → Accessibility**. Keep the app at its stable `/Applications` path so macOS can retain that permission across launches.
 
-The local build is ad-hoc signed. Public distribution outside this private repository would require a Developer ID signature and Apple notarization.
+Release builds are ad-hoc signed and are not Apple-notarized. macOS may show a security prompt on first launch. Check the source and release SHA-256 checksum, or build locally. A Developer ID signature and notarization are needed for a smoother public installation experience.
 
 ## Diagnostics
 
@@ -54,6 +56,12 @@ swift build -c release
 ```
 
 The executable uses Swift Package Manager. `scripts/build-app.sh` runs the tests, creates the `.app` bundle, generates its icon, and verifies the ad-hoc signature.
+
+## Website and releases
+
+The static website lives in `docs/`. GitHub Pages is deployed with `.github/workflows/pages.yml` whenever website files change on `master`.
+
+To publish an app release, run the **Release app** workflow with the tag matching `Resources/Info.plist`. It tests, builds on an ARM64 macOS runner, packages the `.app` using `ditto` to preserve executable permissions, and publishes the ZIP plus SHA-256 checksum to GitHub Releases. Existing releases are not overwritten.
 
 ## License
 
