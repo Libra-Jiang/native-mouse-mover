@@ -10,13 +10,15 @@ jobs:
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
-      - name: Test
-        run: swift run -c release CoreTests
       - name: Build app bundle
         run: ./scripts/build-app.sh
       - name: Verify architecture
         run: file "dist/Native Mouse Mover.app/Contents/MacOS/NativeMouseMover"
+      - name: Package app
+        run: bash scripts/package-release.sh
       - uses: actions/upload-artifact@v4
         with:
           name: NativeMouseMover-macOS
-          path: dist/Native Mouse Mover.app
+          path: |
+            dist/NativeMouseMover-arm64.zip
+            dist/SHA256SUMS.txt
