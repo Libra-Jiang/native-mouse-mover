@@ -12,7 +12,7 @@ This project is a focused reimplementation of the core behavior of [automatic-mo
 - Alternates the movement direction to keep the pointer near its original position.
 - Pauses while the Mac or display is asleep.
 - Provides Start, Stop, Accessibility Settings, About, and Quit controls.
-- Records only operational events in Apple's unified log; it does not record keystrokes, window titles, or screen contents.
+- Writes a small operational log to `~/Library/Logs/NativeMouseMover/native-mouse-mover.log`; it does not record keystrokes, window titles, or screen contents.
 
 ## Requirements
 
