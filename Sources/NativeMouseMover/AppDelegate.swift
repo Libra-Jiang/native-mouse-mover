@@ -1,0 +1,271 @@
+import AppKit
+import ApplicationServices
+import CoreGraphics
+import MouseMoverCore
+import os
+
+final class AppDelegate: NSObject, NSApplicationDelegate {
+    private let logger = Logger(subsystem: "com.librajiang.NativeMouseMover", category: "app")
+    private let idleMonitor = SystemIdleMonitor()
+    private let cursorMover = SystemCursorMover()
+    private let policy = IdlePolicy(idleThreshold: 60)
+
+    private var statusItem: NSStatusItem!
+    private var statusMenuItem: NSMenuItem!
+    private var startMenuItem: NSMenuItem!
+    private var stopMenuItem: NSMenuItem!
+    private var timer: Timer?
+    private var movementPlanner = CursorMovementPlanner()
+    private var isRunning = false
+    private var isSystemSleeping = false
+    private var lastMoveAt: Date?
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        NSApp.setActivationPolicy(.accessory)
+        configureStatusItem()
+        observeSystemSleep()
+        startMonitoring()
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        stopMonitoring()
+        NSWorkspace.shared.notificationCenter.removeObserver(self)
+    }
+
+    private func configureStatusItem() {
+        statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+        if let button = statusItem.button {
+            button.image = NSImage(
+                systemSymbolName: "cursorarrow.motionlines",
+                accessibilityDescription: "Native Mouse Mover"
+            )
+            button.toolTip = "Native Mouse Mover"
+        }
+
+        let menu = NSMenu()
+        menu.autoenablesItems = false
+
+        statusMenuItem = NSMenuItem(title: "Starting…", action: nil, keyEquivalent: "")
+        statusMenuItem.isEnabled = false
+        menu.addItem(statusMenuItem)
+        menu.addItem(.separator())
+
+        startMenuItem = NSMenuItem(title: "Start", action: #selector(startMonitoring), keyEquivalent: "s")
+        startMenuItem.target = self
+        menu.addItem(startMenuItem)
+
+        stopMenuItem = NSMenuItem(title: "Stop", action: #selector(stopMonitoring), keyEquivalent: ".")
+        stopMenuItem.target = self
+        menu.addItem(stopMenuItem)
+
+        menu.addItem(.separator())
+
+        let permissionItem = NSMenuItem(
+            title: "Open Accessibility Settings…",
+            action: #selector(openAccessibilitySettings),
+            keyEquivalent: ""
+        )
+        permissionItem.target = self
+        menu.addItem(permissionItem)
+
+        let aboutItem = NSMenuItem(
+            title: "About Native Mouse Mover",
+            action: #selector(showAbout),
+            keyEquivalent: ""
+        )
+        aboutItem.target = self
+        menu.addItem(aboutItem)
+
+        let quitItem = NSMenuItem(
+            title: "Quit Native Mouse Mover",
+            action: #selector(quit),
+            keyEquivalent: "q"
+        )
+        quitItem.target = self
+        menu.addItem(quitItem)
+
+        statusItem.menu = menu
+        updateMenu()
+    }
+
+    private func observeSystemSleep() {
+        let center = NSWorkspace.shared.notificationCenter
+        center.addObserver(
+            self,
+            selector: #selector(systemWillSleep),
+            name: NSWorkspace.willSleepNotification,
+            object: nil
+        )
+        center.addObserver(
+            self,
+            selector: #selector(systemDidWake),
+            name: NSWorkspace.didWakeNotification,
+            object: nil
+        )
+        center.addObserver(
+            self,
+            selector: #selector(systemWillSleep),
+            name: NSWorkspace.screensDidSleepNotification,
+            object: nil
+        )
+        center.addObserver(
+            self,
+            selector: #selector(systemDidWake),
+            name: NSWorkspace.screensDidWakeNotification,
+            object: nil
+        )
+    }
+
+    @objc private func systemWillSleep(_ notification: Notification) {
+        isSystemSleeping = true
+        updateMenu()
+    }
+
+    @objc private func systemDidWake(_ notification: Notification) {
+        isSystemSleeping = false
+        updateMenu()
+    }
+
+    @objc private func startMonitoring() {
+        guard hasMovementPermission(prompt: true) else {
+            isRunning = false
+            updateMenu()
+            showPermissionAlert()
+            return
+        }
+
+        guard !isRunning else {
+            updateMenu()
+            return
+        }
+
+        isRunning = true
+        let timer = Timer(timeInterval: 1, repeats: true) { [weak self] _ in
+            self?.tick()
+        }
+        timer.tolerance = 0.2
+        RunLoop.main.add(timer, forMode: .common)
+        self.timer = timer
+        logger.info("Monitoring started")
+        updateMenu()
+    }
+
+    @objc private func stopMonitoring() {
+        guard isRunning || timer != nil else {
+            updateMenu()
+            return
+        }
+
+        timer?.invalidate()
+        timer = nil
+        isRunning = false
+        logger.info("Monitoring stopped")
+        updateMenu()
+    }
+
+    private func tick() {
+        let idle = idleMonitor.idleSeconds()
+        guard policy.shouldMove(
+            isRunning: isRunning,
+            isSystemSleeping: isSystemSleeping,
+            idleSeconds: idle
+        ) else {
+            updateMenu(idleSeconds: idle)
+            return
+        }
+
+        guard hasMovementPermission(prompt: false) else {
+            stopMonitoring()
+            return
+        }
+
+        let delta = movementPlanner.nextDelta()
+        if cursorMover.move(by: delta) {
+            lastMoveAt = Date()
+            logger.info("Moved the pointer after \(Int(idle)) seconds idle")
+        } else {
+            logger.error("Could not create or post a mouse-move event")
+        }
+        updateMenu(idleSeconds: idleMonitor.idleSeconds())
+    }
+
+    private func hasMovementPermission(prompt: Bool) -> Bool {
+        if CGPreflightPostEventAccess() {
+            return true
+        }
+        return prompt && CGRequestPostEventAccess()
+    }
+
+    @objc private func openAccessibilitySettings() {
+        _ = hasMovementPermission(prompt: true)
+        if let url = URL(
+            string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility"
+        ) {
+            NSWorkspace.shared.open(url)
+        }
+    }
+
+    private func showPermissionAlert() {
+        let alert = NSAlert()
+        alert.alertStyle = .informational
+        alert.messageText = "Accessibility permission is required"
+        alert.informativeText = """
+        Allow Native Mouse Mover in System Settings → Privacy & Security → Accessibility, then choose Start again.
+
+        The app only posts a mouse-move event when the Mac has been idle for 60 seconds.
+        """
+        alert.addButton(withTitle: "Open Accessibility Settings")
+        alert.addButton(withTitle: "Cancel")
+
+        if alert.runModal() == .alertFirstButtonReturn {
+            openAccessibilitySettings()
+        }
+    }
+
+    @objc private func showAbout() {
+        NSApp.orderFrontStandardAboutPanel(
+            options: [
+                .applicationName: "Native Mouse Mover",
+                .applicationVersion: Bundle.main.object(
+                    forInfoDictionaryKey: "CFBundleShortVersionString"
+                ) as? String ?? "development",
+                .credits: NSAttributedString(
+                    string: "A native, privacy-first idle mouse mover for Apple Silicon Macs."
+                )
+            ]
+        )
+        NSApp.activate(ignoringOtherApps: true)
+    }
+
+    @objc private func quit() {
+        NSApp.terminate(nil)
+    }
+
+    private func updateMenu(idleSeconds: TimeInterval? = nil) {
+        startMenuItem?.isEnabled = !isRunning
+        stopMenuItem?.isEnabled = isRunning
+
+        let permission = CGPreflightPostEventAccess()
+        let state: String
+        if isSystemSleeping {
+            state = "Paused · system asleep"
+        } else if !isRunning {
+            state = permission ? "Stopped" : "Stopped · permission needed"
+        } else if !permission {
+            state = "Permission needed"
+        } else if let lastMoveAt {
+            let formatter = DateFormatter()
+            formatter.dateStyle = .none
+            formatter.timeStyle = .medium
+            state = "Running · last move \(formatter.string(from: lastMoveAt))"
+        } else if let idleSeconds, idleSeconds.isFinite {
+            state = "Running · idle \(Int(idleSeconds))s"
+        } else {
+            state = "Running"
+        }
+        statusMenuItem?.title = state
+
+        statusItem?.button?.appearsDisabled = !isRunning
+        statusItem?.button?.toolTip = "Native Mouse Mover — \(state)"
+    }
+}
