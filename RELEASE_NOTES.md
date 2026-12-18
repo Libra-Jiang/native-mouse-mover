@@ -1,3 +1,9 @@
+# Native Mouse Mover v1.0.1
+
+修复状态栏动态提示偶尔出现在鼠标指针附近、以及频繁刷新菜单导致鼠标移动变卡的问题。菜单状态现在只在打开时或运行状态变化时刷新。
+
+## v1.0.0
+
 Native Mouse Mover 的首个公开版本。使用 Swift / AppKit，为 Apple Silicon 原生构建。
 
 ### 功能
