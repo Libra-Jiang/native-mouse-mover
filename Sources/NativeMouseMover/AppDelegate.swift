@@ -4,7 +4,7 @@ import CoreGraphics
 import MouseMoverCore
 import os
 
-final class AppDelegate: NSObject, NSApplicationDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let logger = Logger(subsystem: "com.librajiang.NativeMouseMover", category: "app")
     private let idleMonitor = SystemIdleMonitor()
     private let cursorMover = SystemCursorMover()
@@ -19,6 +19,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var isRunning = false
     private var isSystemSleeping = false
     private var lastMoveAt: Date?
+    private lazy var statusTimeFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.dateStyle = .none
+        formatter.timeStyle = .medium
+        return formatter
+    }()
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
@@ -42,11 +48,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 systemSymbolName: "cursorarrow.motionlines",
                 accessibilityDescription: "Native Mouse Mover"
             )
-            button.toolTip = "Native Mouse Mover"
+            // Dynamic status belongs in the menu. A changing tooltip can be
+            // surfaced near the pointer and is needless UI work during tracking.
+            button.toolTip = nil
         }
 
         let menu = NSMenu()
         menu.autoenablesItems = false
+        menu.delegate = self
 
         statusMenuItem = NSMenuItem(title: "Starting…", action: nil, keyEquivalent: "")
         statusMenuItem.isEnabled = false
@@ -158,7 +167,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self?.tick()
         }
         timer.tolerance = 0.2
-        RunLoop.main.add(timer, forMode: .common)
+        // Do not run housekeeping during mouse-down/drag event tracking.
+        RunLoop.main.add(timer, forMode: .default)
         self.timer = timer
         logger.info("Monitoring started")
         FileLog.write("monitoring started; idle threshold=\(Int(policy.idleThreshold))s")
@@ -186,7 +196,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             isSystemSleeping: isSystemSleeping,
             idleSeconds: idle
         ) else {
-            updateMenu(idleSeconds: idle)
             return
         }
 
@@ -200,11 +209,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             lastMoveAt = Date()
             logger.info("Moved the pointer after \(Int(idle)) seconds idle")
             FileLog.write("moved pointer after \(Int(idle))s idle")
+            updateMenu()
         } else {
             logger.error("Could not create or post a mouse-move event")
             FileLog.write("error: could not create or post a mouse-move event")
         }
-        updateMenu(idleSeconds: idleMonitor.idleSeconds())
     }
 
     private func hasMovementPermission(prompt: Bool) -> Bool {
@@ -267,7 +276,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NSApp.terminate(nil)
     }
 
-    private func updateMenu(idleSeconds: TimeInterval? = nil) {
+    func menuWillOpen(_ menu: NSMenu) {
+        // Refresh on demand so the menu remains current without waking the UI
+        // once per second while the user is moving the pointer.
+        updateMenu()
+    }
+
+    private func updateMenu() {
         startMenuItem?.isEnabled = !isRunning
         stopMenuItem?.isEnabled = isRunning
 
@@ -280,18 +295,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         } else if !permission {
             state = "Permission needed"
         } else if let lastMoveAt {
-            let formatter = DateFormatter()
-            formatter.dateStyle = .none
-            formatter.timeStyle = .medium
-            state = "Running · last move \(formatter.string(from: lastMoveAt))"
-        } else if let idleSeconds, idleSeconds.isFinite {
-            state = "Running · idle \(Int(idleSeconds))s"
+            state = "Running · last move \(statusTimeFormatter.string(from: lastMoveAt))"
         } else {
-            state = "Running"
+            state = "Running · waiting for idle"
         }
         statusMenuItem?.title = state
 
         statusItem?.button?.appearsDisabled = !isRunning
-        statusItem?.button?.toolTip = "Native Mouse Mover — \(state)"
     }
 }
